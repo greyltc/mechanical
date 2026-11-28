@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+
+# %% imports
+import math
+import build123d as bd
+from bd_warehouse.fastener import CounterSunkScrew, ClearanceHole
+from pathlib import Path
+from ocp_vscode import show_object, set_port
+
+# %% load models
+print("loading models...")
+tplate = {"active": False, "path": Path(), "label": "", "project": "", "model": None}
+models = {}
+models["topvac"] = tplate.copy() | {"label": "topvac", "project": "pinbed"}
+models["vacpos"] = tplate.copy() | {"label": "vacpos", "project": "pinbed"}
+models["vacpcb"] = tplate.copy() | {"label": "vacpcb", "project": "pinbed"}
+models["vacpush"] = tplate.copy() | {"label": "vacpush", "project": "pinbed"}
+models["lightmask6"] = tplate.copy() | {"label": "lightmask6", "project": "pinbed"}
+models["lightmask4"] = tplate.copy() | {"label": "lightmask4", "project": "pinbed"}
+models["lightmask2"] = tplate.copy() | {"label": "lightmask2", "project": "pinbed"}
+models["lightmask1cm"] = tplate.copy() | {"label": "lightmask1cm", "project": "pinbed"}
+models["inchlocatormask"] = tplate.copy() | {"label": "inchlocatormask", "project": "pinbed"}
+models["inchmetalevapmask"] = tplate.copy() | {"label": "inchmetalevapmask", "project": "pinbed"}
+models["substrate"] = tplate.copy() | {"label": "substrate", "project": "pinbed"}
+
+
+projects_dir = Path(__file__).parent.parent
+
+# pick what to activate/load from file
+models["topvac"].update(active=False)  # don't load from step
+models["vacpos"].update(active=False)  # don't load from step
+models["vacpcb"].update(active=False)  # don't load from step
+models["vacpush"].update(active=False)  # don't load from step
+models["lightmask6"].update(active=False)  # don't load from step
+models["lightmask4"].update(active=False)  # don't load from step
+models["lightmask2"].update(active=False)  # don't load from step
+models["lightmask1cm"].update(active=False)  # don't load from step
+models["inchlocatormask"].update(active=False)  # don't load from step
+models["inchmetalevapmask"].update(active=False)  # don't load from step
+models["substrate"].update(active=False)  # don't load from step
+
+# load the active models
+for name, val in models.items():
+    if models[name]["active"]:
+        if not models[name]["path"].is_file():
+            models[name].update(path=projects_dir / models[name]["project"] / f"{models[name]["project"]}.step")
+        models[name].update(model=bd.import_step(models[name]["path"]))
+print("done loading models")
+
+# %% define constants
+print("defining constants...")
+project_name = "wl sheet holder"
+
+maskt = 0.4
+mask_pin_holed = 2
+
+dowel_pressholed = 3
+dowel_clearfudge = 0.2
+dowel_clearholed = 3 + dowel_clearfudge
+
+# vac
+bigsubsxy = (30, 30)
+smallsubsxy = (25, 25)
+max_subs = (max(bigsubsxy[0], smallsubsxy[0]), max(bigsubsxy[1], smallsubsxy[1]))
+bigsubs_spacing = (10, 10)
+subsperiodxy = (bigsubsxy[0] + bigsubs_spacing[0], bigsubsxy[1] + bigsubs_spacing[1])
+vacxy = ((max_subs[0]+bigsubs_spacing[0])*2, (max_subs[1]+bigsubs_spacing[1])*2)
+topvacz = 10
+outerScrew = CounterSunkScrew(size="M4-0.7", length=16, simple=False)
+innerScrew = CounterSunkScrew(size="M6-1", length=16, simple=False)
+vacholed = 1
+dhcenter_from_edge = 1 + dowel_pressholed/2
+dowel_places = []
+dowel_places.append((-vacxy[0]/2 + dhcenter_from_edge, -vacxy[1]/2 + dhcenter_from_edge))
+dowel_places.append((+vacxy[0]/2 - dhcenter_from_edge, +vacxy[1]/2 - dhcenter_from_edge))
+
+# vac pos
+# pins are P70-6000045R
+bigsubs_fudge = 0.2
+smallsubs_fudge = 0.1
+nomsit = 0.2
+nom_wrk_h = 2.10  # F = 0.39N
+posz = nom_wrk_h - nomsit
+milerd = 5
+is_laser_cut = True  # changes the way the pocket ears are
+
+# vac pcb
+spring_pin_locs = []
+pin_spacing = (2.54, 24)
+pad_spacing = pin_spacing[0] * 2
+#pdd = 12  # for a to5 photodiode
+pdd = 8  # for a to46 photodiode
+
+# pusher
+pusherz = 5
+lightholeangle = 20  # degrees
+
+pin_pcb_holed = 1.1
+for subs in bd.GridLocations(subsperiodxy[0], subsperiodxy[1], 2, 2):
+    for devpinspot in bd.GridLocations(pad_spacing, pin_spacing[1], 3, 2):
+        spring_pin_locs.append((subs.center().X + devpinspot.center().X + pin_spacing[0]/2, subs.center().Y + devpinspot.center().Y))
+        spring_pin_locs.append((subs.center().X + devpinspot.center().X - pin_spacing[0]/2, subs.center().Y + devpinspot.center().Y))
+pin_pcb_z = 1.6
+
+# pixel light mask shapes and locations
+bigpx_area = 100
+medpx_area = 25
+bigpx_width = 21.5
+px_filletr = 0.5
+px_row_gap = 4
+bigpx_height = (bigpx_area-px_filletr*px_filletr*(math.pi-4))/bigpx_width
+medpx_height = bigpx_height
+medpx_width = (medpx_area-px_filletr*px_filletr*(math.pi-4))/medpx_height
+pxperiod = ((bigpx_width - medpx_width)/2 , px_row_gap+bigpx_height)
+
+# cm metal mask details
+inner_square = 10.5
+outer_square = 15
+
+
+inchlayout = False
+if inchlayout:  # for small substrates
+    thissubsxy = smallsubsxy
+    thissubs_fudge = smallsubs_fudge
+else:  # for big (normal) substrates
+    thissubsxy = bigsubsxy
+    thissubs_fudge = bigsubs_fudge
+
+print("done defining constants")
+
+
+# %% build
+print("building...")
+for name, val in models.items():
+    if models[name]["active"]:
+        print(f"skipping {name} model build because it's already loaded")
+    else:
+        print(f"doing {name} model build because it's not loaded")
+        if name == "topvac":
+            boxsize = vacxy + (topvacz,)
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                tb = bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+
+                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
+                sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
+
+                # vac holes
+                with bd.BuildSketch(sketchplane) as top:
+                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                        with bd.Locations([bd.Location((0, 0), angle = 45)]):  # unrotate
+                            vc0 = bd.Circle(vacholed/2)
+                            with bd.GridLocations(pxperiod[0], pxperiod[1], 3, 2):
+                                vc1 = bd.Circle(vacholed/2)
+                bd.extrude(amount=-topvacz, mode=bd.Mode.SUBTRACT)
+                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
+                bd.chamfer(face.edges().filter_by(bd.GeomType.CIRCLE), length=0.3)
+
+                # outer corner fillets
+                bd.fillet(bp.edges().filter_by(bd.Axis.Z), radius=dhcenter_from_edge)
+
+                # pressfit dowel holes
+                with bd.BuildSketch(sketchplane) as top:
+                    with bd.Locations(dowel_places):
+                        bd.Circle(dowel_pressholed/2)
+                bd.extrude(amount=-topvacz, mode=bd.Mode.SUBTRACT)
+
+                # csk screws
+                with bd.Locations(face):
+                    ClearanceHole(innerScrew, depth=topvacz, counter_sunk=False)
+                    with bd.PolarLocations(radius=min(vacxy)/2*0.9, count=4):
+                        ClearanceHole(outerScrew, depth=topvacz)
+
+                # vac pocket
+                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[0]
+                sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
+                with bd.BuildSketch(sketchplane) as bot:
+                    bd.Circle(math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2)+1)
+                    bd.Circle(math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2)-1, mode=bd.Mode.SUBTRACT)
+                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                        with bd.Locations([bd.Location((0, 0), angle = -45)]):  # unrotate
+                            bd.Rectangle(pxperiod[0]*2, pxperiod[1])
+                bd.extrude(amount=-1, mode=bd.Mode.SUBTRACT)
+
+        elif name == "vacpos":
+            boxsize = vacxy + (posz,)
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+
+                # outer corner fillets
+                bd.fillet(bp.edges().filter_by(bd.Axis.Z), radius=dhcenter_from_edge)
+
+                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
+                sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
+                with bd.BuildSketch(sketchplane) as top:
+                    # round dowel clearance hole
+                    with bd.Locations(dowel_places[0]):
+                        bd.Circle((dowel_clearholed)/2)
+                    # oblong dowel clearance hole
+                    with bd.Locations((dowel_places[1][0]-0.2, dowel_places[1][1]-0.2), (dowel_places[1][0]+0.2, dowel_places[1][1]+0.2)):
+                        fh = bd.Circle((dowel_clearholed)/2)
+                    bd.make_hull(fh.edges())
+
+                    # substrate pockets
+                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                        with bd.Locations([bd.Location((0, 0), angle = 45)]):  # unrotate
+                            bd.Rectangle(thissubsxy[0] + thissubs_fudge, thissubsxy[1] + thissubs_fudge, rotation=0)
+
+                            # pinholes
+                            with bd.GridLocations(pin_spacing[0], pin_spacing[1], 6, 2):
+                                bd.Circle(mask_pin_holed/2)
+
+                            if is_laser_cut:
+                                # to allow for tweezers
+                                with bd.Locations((0, thissubsxy[1]/2 + thissubs_fudge)):
+                                    bd.Circle(3*pin_spacing[0])
+                            else:
+                                # to allow for milling (and tweezers)
+                                with bd.GridLocations(thissubsxy[0] + thissubs_fudge, thissubsxy[1] + thissubs_fudge - milerd, 2, 2):
+                                    bd.Circle(milerd/2)
+
+                # center screw hole
+                with bd.Locations(face):
+                    ClearanceHole(innerScrew, depth=topvacz, counter_sunk=False)
+
+                bd.extrude(amount=-posz, mode=bd.Mode.SUBTRACT)
+
+        elif name == "vacpcb":
+            boxsize = vacxy + (pin_pcb_z,)
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+
+                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
+                sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
+                with bd.BuildSketch(sketchplane) as top:
+                    # round dowel clearance hole
+                    with bd.Locations(dowel_places[0]):
+                        bd.Circle((dowel_clearholed)/2)
+                    # oblong dowel clearance hole
+                    with bd.Locations((dowel_places[1][0]-0.2, dowel_places[1][1]-0.2), (dowel_places[1][0]+0.2, dowel_places[1][1]+0.2)):
+                        fh = bd.Circle((dowel_clearholed)/2)
+                    bd.make_hull(fh.edges())
+
+                    # pdotodiode keepout (looks like a hole, but will not be)
+                    with bd.Locations([(subsperiodxy[0]/2, 0)]):
+                        bd.Circle(pdd/2)
+
+                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                        with bd.Locations([bd.Location((0, 0), angle = 45)]):  # unrotate
+                            # lightholes
+                            ff = bd.Rectangle(thissubsxy[0] + thissubs_fudge, pin_spacing[1]-pin_spacing[0], rotation=0)
+                            bd.fillet(ff.vertices(), radius=3)
+
+                            # pinholes
+                            with bd.GridLocations(pin_spacing[0], pin_spacing[1], 6, 2):
+                                bd.Circle(pin_pcb_holed/2)
+
+                bd.extrude(amount=-posz, mode=bd.Mode.SUBTRACT)
+
+                # center screw hole
+                with bd.Locations(face):
+                    ClearanceHole(innerScrew, depth=topvacz, counter_sunk=False)
+
+                # connector extension
+                aface = bp.faces().sort_by(sort_by=bd.Axis.X)[0]
+                bd.extrude(aface, amount=4*2.54)
+
+                # outer corner fillets
+                bd.fillet(bp.edges().filter_by(bd.Axis.Z), radius=dhcenter_from_edge)
+
+        elif name == "vacpush":
+            boxsize = vacxy + (pusherz,)
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+
+                topface = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
+
+                # edge fillets
+                bd.fillet(bp.edges().filter_by(bd.Axis.Z) + topface.edges(), radius=dhcenter_from_edge)
+
+                sketchplane = bd.Plane(origin=topface.center(bd.CenterOf.BOUNDING_BOX), x_dir=topface.center_location.x_axis.direction, z_dir=topface.center_location.z_axis.direction)
+                with bd.BuildSketch(sketchplane) as top:
+                    # round dowel clearance hole
+                    with bd.Locations(dowel_places[0]):
+                        bd.Circle((dowel_clearholed)/2)
+                    # oblong dowel clearance hole
+                    with bd.Locations((dowel_places[1][0]-0.2, dowel_places[1][1]-0.2), (dowel_places[1][0]+0.2, dowel_places[1][1]+0.2)):
+                        fh = bd.Circle((dowel_clearholed)/2)
+                    bd.make_hull(fh.edges())
+                    # pdotodiode hole
+                    with bd.Locations([(subsperiodxy[0]/2, 0)]):
+                        bd.Circle(pdd/2)
+                bd.extrude(amount=-pusherz, mode=bd.Mode.SUBTRACT)
+
+                # lightholes
+                botface = bp.faces().sort_by(sort_by=bd.Axis.Z)[0]
+                sketchplane = bd.Plane(origin=botface.center(bd.CenterOf.BOUNDING_BOX), x_dir=botface.center_location.x_axis.direction, z_dir=botface.center_location.z_axis.direction)
+                with bd.BuildSketch(sketchplane) as bot:
+                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                        with bd.Locations([bd.Location((0, 0), angle = -45)]):  # unrotate
+                            # lightholes
+                            ff = bd.Rectangle(thissubsxy[0] + thissubs_fudge, pin_spacing[1]+pin_spacing[0], rotation=0)
+                            bd.fillet(ff.vertices(), radius=3)
+                bd.extrude(amount=-pusherz, taper=-lightholeangle, mode=bd.Mode.SUBTRACT)
+
+                # center screw hole
+                with bd.Locations(topface):
+                    ClearanceHole(innerScrew, depth=topvacz, counter_sunk=True)
+
+
+        elif name == "substrate":
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+                    bd.Rectangle(*thissubsxy)
+                bd.extrude(amount=nomsit)
+
+        elif name == "lightmask6":
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+                    tr = bd.Rectangle(*thissubsxy)
+
+                    # pixels
+                    with bd.GridLocations(pxperiod[0], pxperiod[1], 3, 2):
+                        tr = bd.Rectangle(medpx_width, medpx_height, mode=bd.Mode.SUBTRACT)
+                        bd.fillet(tr.vertices(), radius=px_filletr)
+
+                    # pinholes
+                    with bd.GridLocations(pin_spacing[0], pin_spacing[1], 6, 2):
+                        bd.Circle(mask_pin_holed/2, mode=bd.Mode.SUBTRACT)
+                bd.extrude(amount=maskt)
+
+        elif name == "lightmask4":
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+                    tr = bd.Rectangle(*thissubsxy)
+
+                    # smallpixels
+                    with bd.Locations([(0, -pxperiod[1]/2)]):
+                        with bd.GridLocations(pxperiod[0], pxperiod[1], 3, 1):
+                            tr = bd.Rectangle(medpx_width, medpx_height, mode=bd.Mode.SUBTRACT)
+                            bd.fillet(tr.vertices(), radius=px_filletr)
+
+                    # pinholes
+                    with bd.Locations([(0, -pin_spacing[1]/2)]):
+                        with bd.GridLocations(pin_spacing[0], pin_spacing[1], 6, 1):
+                            bd.Circle(mask_pin_holed/2, mode=bd.Mode.SUBTRACT)
+
+                    # big pixel
+                    with bd.Locations([(0, -pxperiod[1]/2)]):
+                        tr = bd.Rectangle(bigpx_width, medpx_height, mode=bd.Mode.SUBTRACT)
+                        bd.fillet(tr.vertices(), radius=px_filletr)
+
+                    # pinholes
+                    with bd.Locations([(0, -pin_spacing[1]/2)]):
+                        with bd.GridLocations(pin_spacing[0], pin_spacing[1], 2, 1):
+                            bd.Circle(mask_pin_holed/2, mode=bd.Mode.SUBTRACT)
+                bd.extrude(amount=maskt)
+
+        elif name == "lightmask2":
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+                    tr = bd.Rectangle(*thissubsxy)
+
+                    # pixels
+                    with bd.GridLocations(pxperiod[0], pxperiod[1], 1, 2):
+                        tr = bd.Rectangle(bigpx_width, medpx_height, mode=bd.Mode.SUBTRACT)
+                        bd.fillet(tr.vertices(), radius=px_filletr)
+
+                    # pinholes
+                    with bd.GridLocations(pin_spacing[0], pin_spacing[1], 2, 2):
+                        bd.Circle(mask_pin_holed/2, mode=bd.Mode.SUBTRACT)
+                bd.extrude(amount=maskt)
+
+        elif name == "lightmask1cm":
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+                    bd.Rectangle(*thissubsxy)
+
+                    # pixel
+                    bd.Rectangle(10, 10, mode=bd.Mode.SUBTRACT)
+
+                    # pinholes
+                    with bd.Locations([(0, +pin_spacing[1]/2)]):
+                        with bd.GridLocations(pin_spacing[0], pin_spacing[1], 2, 1):
+                            bd.Circle(mask_pin_holed/2, mode=bd.Mode.SUBTRACT)
+                bd.extrude(amount=maskt)
+
+        elif name == "inchlocatormask":
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+                    bd.Rectangle(*bigsubsxy)
+
+                    # small substrate placement
+                    bd.Rectangle(smallsubsxy[0] + smallsubs_fudge, smallsubsxy[1]+smallsubs_fudge, mode=bd.Mode.SUBTRACT)
+                bd.extrude(amount=1)
+
+        elif name == "inchmetalevapmask":
+            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+                    bd.Rectangle(*smallsubsxy)
+                bd.extrude(amount=maskt)
+
+                topface = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
+                sketchplane = bd.Plane(origin=topface.center(bd.CenterOf.BOUNDING_BOX), x_dir=topface.center_location.x_axis.direction, z_dir=topface.center_location.z_axis.direction)
+                with bd.BuildSketch(sketchplane) as top:
+                    bd.Circle(5)
+
+                bd.extrude(amount=-pusherz, mode=bd.Mode.SUBTRACT)
+
+
+        models[name].update(model=bp.part)
+        models[name].update(active=True)
+print("done building")
+
+
+# %% assemble geometry
+print("assembling geometry...")
+children = []
+
+# deactivate some to not include them in the assembly
+models["lightmask6"].update(active=False)
+models["lightmask4"].update(active=False)
+models["lightmask2"].update(active=False)
+#models["inchlocatormask"].update(active=False)
+#models["lightmask1cm"].update(active=False)
+#models["inchmetalevapmask"].update(active=False)
+
+for name, val in models.items():
+    if models[name]["active"]:
+        model = models[name]["model"]
+        model.label = models[name]["label"]
+        if name == "topvac":
+            zfloor = -topvacz-nomsit
+            tform = bd.Pos(0, 0, zfloor)
+            children.append(tform * model)
+        if name == "substrate":
+            model.color = "blue"
+            zfloor = -nomsit
+            for subsloc in bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                tform = subsloc * bd.Location((0, 0, zfloor)) * bd.Rotation(0, 0, 45)
+                children.append(tform * model)
+        if name == "vacpos":
+            model.color = "gray"
+            zfloor = -nomsit
+            tform = bd.Pos(0, 0, zfloor)
+            children.append(tform * model)
+        if name in ("lightmask6", "lightmask4", "lightmask2", "lightmask1cm", "inchlocatormask", "inchmetalevapmask"):
+            model.color = "black"
+            zfloor = 0
+            for maskloc in bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                tform = maskloc * bd.Location((0, 0, zfloor)) * bd.Rotation(0, 0, 45)
+                children.append(tform * model)
+        if name == "vacpcb":
+            model.color = "green"
+            zfloor = -nomsit+posz
+            tform = bd.Pos(0, 0, zfloor)
+            children.append(tform * model)
+        if name == "vacpush":
+            model.color = "black"
+            zfloor = -nomsit+posz+pin_pcb_z
+            tform = bd.Pos(0, 0, zfloor)
+            children.append(tform * model)
+
+
+# use the generated parts
+#children.append(bp.part)
+
+asy = bd.Compound(label=project_name, children=children)
+print("done assembling geometry")
+
+
+# %% draw
+print("drawing...")
+if "show_object" in locals():
+    #set_port(3939)
+    show_object(asy, clear=True)
+print("done drawing")
+
+# %% export brep
+print("exporting brep...")
+bd.export_brep(asy, "asy.brp")
+print("done exporting brep")
+
+# %% export step
+print("exporting step...")
+bd.export_step(asy, "asy.step")
+print("done exporting step")
+
+
+# %%

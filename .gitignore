@@ -9,6 +9,7 @@ buildout/
 *.dxf
 *.stl
 *.brep
+*.brp
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
