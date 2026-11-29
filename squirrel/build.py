@@ -25,8 +25,8 @@ def main():
         wrk_dir / "drawings" / "2d.dxf",
     ]
 
-    cq.Workplane.mk_groove = groovy.mk_groove  # add in our groovemaker
-    cq.Workplane.make_oringer = passthrough.make_oringer  # add in our passthrough maker
+    #cq.Workplane.mk_groove = groovy.mk_groove  # add in our groovemaker
+    #cq.Workplane.make_oringer = passthrough.make_oringer  # add in our passthrough maker
 
     # instructions for 2d->3d
     instructions = []
@@ -341,7 +341,7 @@ def main():
         o_ring_inner_diameter = 170
 
         # cut the o-ring groove
-        top_piece = top_piece.faces("<Z").workplane(**u.cobb).mk_groove(ring_cs=o_ring_thickness, follow_pending_wires=False, ring_id=o_ring_inner_diameter, gland_x=array_x_length + groove_x_pad, gland_y=array_y_length + groove_y_pad, hardware=hardware)
+        #top_piece = top_piece.faces("<Z").workplane(**u.cobb).mk_groove(ring_cs=o_ring_thickness, follow_pending_wires=False, ring_id=o_ring_inner_diameter, gland_x=array_x_length + groove_x_pad, gland_y=array_y_length + groove_y_pad, hardware=hardware)
 
         # cut the electrical contact screw mount holes
         vc_e_screw_spacing = 15
@@ -435,10 +435,10 @@ def main():
         ooffset = 17  # two times the o-ring path's center offset from the outer edge of the walls
 
         # cut the lid o-ring groove
-        wp = wp.faces(">Z").workplane(**u.cobb).mk_groove(ring_cs=o_ring_thickness, follow_pending_wires=False, ring_id=o_ring_inner_diameter, gland_x=extents[0] - ooffset, gland_y=extents[1] - ooffset, hardware=wall_hardware)
+        #wp = wp.faces(">Z").workplane(**u.cobb).mk_groove(ring_cs=o_ring_thickness, follow_pending_wires=False, ring_id=o_ring_inner_diameter, gland_x=extents[0] - ooffset, gland_y=extents[1] - ooffset, hardware=wall_hardware)
 
         # cut the base o-ring groove
-        wp = wp.faces("<Z").workplane(**u.cobb).mk_groove(ring_cs=o_ring_thickness, follow_pending_wires=False, ring_id=o_ring_inner_diameter, gland_x=extents[0] - ooffset, gland_y=extents[1] - ooffset, hardware=wall_hardware)
+        #wp = wp.faces("<Z").workplane(**u.cobb).mk_groove(ring_cs=o_ring_thickness, follow_pending_wires=False, ring_id=o_ring_inner_diameter, gland_x=extents[0] - ooffset, gland_y=extents[1] - ooffset, hardware=wall_hardware)
 
         # get pipe fitting geometry
         a_pipe_fitting = u.import_step(wrk_dir.joinpath("components", "5483T93_Miniature Nickel-Plated Brass Pipe Fitting.step"))
@@ -497,7 +497,7 @@ def main():
         pcb_asy = None  # dont generate the base PCB (will probably later import the detailed board model)
         hw_asy = cadquery.Assembly()  # this will hold the pcb part that gets created
         ptt = 5.5  # passthrough thickness, reduce a bit from default (which was half wall thickness) to prevent some thin walls close to an o-ring gland
-        wp = wp.faces("<X").workplane(**u.cobb).center(-pt_center_offset, 0).make_oringer(board_width=pt_pcb_width, board_inner_depth=pt_pcb_inner_depth, board_outer_depth=pt_pcb_outer_depth, wall_depth=thickness, part_thickness=ptt, pt_asy=pt_asy, pcb_asy=pcb_asy, hw_asy=hw_asy)
+        #wp = wp.faces("<X").workplane(**u.cobb).center(-pt_center_offset, 0).make_oringer(board_width=pt_pcb_width, board_inner_depth=pt_pcb_inner_depth, board_outer_depth=pt_pcb_outer_depth, wall_depth=thickness, part_thickness=ptt, pt_asy=pt_asy, pcb_asy=pcb_asy, hw_asy=hw_asy)
         # insert passthrough into assembly
         for asyo in pt_asy.traverse():
             part = asyo[1]

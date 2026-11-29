@@ -22,6 +22,8 @@ models["lightmask1cm"] = tplate.copy() | {"label": "lightmask1cm", "project": "p
 models["inchlocatormask"] = tplate.copy() | {"label": "inchlocatormask", "project": "pinbed"}
 models["inchmetalevapmask"] = tplate.copy() | {"label": "inchmetalevapmask", "project": "pinbed"}
 models["substrate"] = tplate.copy() | {"label": "substrate", "project": "pinbed"}
+models["fitting"] = tplate.copy() | {"label": "fitting", "project": "pinbed", "path": Path(__file__).parent / "176-1847plus176-1850.step"}
+
 
 
 projects_dir = Path(__file__).parent.parent
@@ -38,6 +40,7 @@ models["lightmask1cm"].update(active=False)  # don't load from step
 models["inchlocatormask"].update(active=False)  # don't load from step
 models["inchmetalevapmask"].update(active=False)  # don't load from step
 models["substrate"].update(active=False)  # don't load from step
+models["fitting"].update(active=True)  # don't load from step
 
 # load the active models
 for name, val in models.items():
@@ -73,6 +76,7 @@ dhcenter_from_edge = 1 + dowel_pressholed/2
 dowel_places = []
 dowel_places.append((-vacxy[0]/2 + dhcenter_from_edge, -vacxy[1]/2 + dhcenter_from_edge))
 dowel_places.append((+vacxy[0]/2 - dhcenter_from_edge, +vacxy[1]/2 - dhcenter_from_edge))
+maxmilld = 2
 
 # vac pos
 # pins are P70-6000045R
@@ -113,9 +117,13 @@ medpx_height = bigpx_height
 medpx_width = (medpx_area-px_filletr*px_filletr*(math.pi-4))/medpx_height
 pxperiod = ((bigpx_width - medpx_width)/2 , px_row_gap+bigpx_height)
 
+locatorz = 0.4
+
 # cm metal mask details
-inner_square = 10.5
-outer_square = 15
+inner_bit = (10.5, 10.5)
+outer_bit = (15, 15)
+flap_width = 2.54
+neck_width = 2.54
 
 
 inchlayout = False
@@ -125,6 +133,8 @@ if inchlayout:  # for small substrates
 else:  # for big (normal) substrates
     thissubsxy = bigsubsxy
     thissubs_fudge = bigsubs_fudge
+
+pdy_offset = ((pin_spacing[1]+pin_spacing[0])/2 - (thissubsxy[0] + thissubs_fudge)/2)/2
 
 print("done defining constants")
 
@@ -174,11 +184,12 @@ for name, val in models.items():
                 face = bp.faces().sort_by(sort_by=bd.Axis.Z)[0]
                 sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
                 with bd.BuildSketch(sketchplane) as bot:
-                    bd.Circle(math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2)+1)
-                    bd.Circle(math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2)-1, mode=bd.Mode.SUBTRACT)
+                    bd.Circle(math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2)+maxmilld/2)
+                    bd.Circle(math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2)-maxmilld/2, mode=bd.Mode.SUBTRACT)
                     with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
                         with bd.Locations([bd.Location((0, 0), angle = -45)]):  # unrotate
-                            bd.Rectangle(pxperiod[0]*2, pxperiod[1])
+                            vr = bd.Rectangle(pxperiod[0]*2+maxmilld, pxperiod[1]+maxmilld)
+                            bd.fillet(vr.vertices(), radius=maxmilld/2)
                 bd.extrude(amount=-1, mode=bd.Mode.SUBTRACT)
 
         elif name == "vacpos":
@@ -241,7 +252,7 @@ for name, val in models.items():
                     bd.make_hull(fh.edges())
 
                     # pdotodiode keepout (looks like a hole, but will not be)
-                    with bd.Locations([(subsperiodxy[0]/2, 0)]):
+                    with bd.Locations([(subsperiodxy[0]/2, pdy_offset)]):
                         bd.Circle(pdd/2)
 
                     with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
@@ -287,7 +298,7 @@ for name, val in models.items():
                         fh = bd.Circle((dowel_clearholed)/2)
                     bd.make_hull(fh.edges())
                     # pdotodiode hole
-                    with bd.Locations([(subsperiodxy[0]/2, 0)]):
+                    with bd.Locations([(subsperiodxy[0]/2, pdy_offset)]):
                         bd.Circle(pdd/2)
                 bd.extrude(amount=-pusherz, mode=bd.Mode.SUBTRACT)
 
@@ -391,20 +402,30 @@ for name, val in models.items():
 
                     # small substrate placement
                     bd.Rectangle(smallsubsxy[0] + smallsubs_fudge, smallsubsxy[1]+smallsubs_fudge, mode=bd.Mode.SUBTRACT)
-                bd.extrude(amount=1)
+                bd.extrude(amount=locatorz)
 
         elif name == "inchmetalevapmask":
             with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
                 with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
-                    bd.Rectangle(*smallsubsxy)
+                    bd.Rectangle(*bigsubsxy)
+                    bd.Rectangle(*outer_bit, mode=bd.Mode.SUBTRACT)
+                    bd.Rectangle(*inner_bit)
+
+                    # flap connection
+                    with bd.Locations((0, -((outer_bit[1]/2+inner_bit[1]/2))/2)) as flaploc:
+                        fr = bd.Rectangle(flap_width, (outer_bit[1]-inner_bit[1])/2)
+
+                    # neck
+                    with bd.Locations([(0, +pin_spacing[1]/2)]) as neckloc:
+                        nb = bd.Rectangle(neck_width, pin_spacing[1]/2-outer_bit[1]/2, align=(bd.Align.CENTER, bd.Align.MIN), mode=bd.Mode.SUBTRACT, rotation=180)
+
+                    # pinholes
+                    with bd.Locations([(0, +pin_spacing[1]/2)]):
+                        with bd.GridLocations(pin_spacing[0], pin_spacing[1], 2, 1):
+                            pb = bd.Circle(mask_pin_holed/2)
+                        bd.make_hull(pb.edges(), mode=bd.Mode.SUBTRACT)
+
                 bd.extrude(amount=maskt)
-
-                topface = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
-                sketchplane = bd.Plane(origin=topface.center(bd.CenterOf.BOUNDING_BOX), x_dir=topface.center_location.x_axis.direction, z_dir=topface.center_location.z_axis.direction)
-                with bd.BuildSketch(sketchplane) as top:
-                    bd.Circle(5)
-
-                bd.extrude(amount=-pusherz, mode=bd.Mode.SUBTRACT)
 
 
         models[name].update(model=bp.part)
@@ -419,10 +440,10 @@ children = []
 # deactivate some to not include them in the assembly
 models["lightmask6"].update(active=False)
 models["lightmask4"].update(active=False)
-models["lightmask2"].update(active=False)
-#models["inchlocatormask"].update(active=False)
-#models["lightmask1cm"].update(active=False)
-#models["inchmetalevapmask"].update(active=False)
+#models["lightmask2"].update(active=False)
+models["inchlocatormask"].update(active=False)
+models["lightmask1cm"].update(active=False)
+models["inchmetalevapmask"].update(active=False)
 
 for name, val in models.items():
     if models[name]["active"]:
@@ -458,6 +479,9 @@ for name, val in models.items():
             model.color = "black"
             zfloor = -nomsit+posz+pin_pcb_z
             tform = bd.Pos(0, 0, zfloor)
+            children.append(tform * model)
+        if name == "fitting":
+            tform = bd.Pos(-subsperiodxy[0]/2, -subsperiodxy[1]/2, -20) * bd.Rotation(0, 0, 90)
             children.append(tform * model)
 
 
