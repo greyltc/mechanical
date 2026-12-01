@@ -359,9 +359,9 @@ for name, val in models.items():
                 bd.extrude(amount=-posz, mode=bd.Mode.SUBTRACT)
 
         elif name == "vacpcb":
-            boxsize = (vacxyp[0]+4*2.54, vacxyp[1], pin_pcb_z)
+            boxsize = (vacxyp[0]+4*2.54 + vacxypull/2, vacxyp[1], pin_pcb_z)
             with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                with bd.Locations((-(4*2.54)/2,0,0)):
+                with bd.Locations((-(4*2.54 + vacxypull/2)/2,0,0)):
                     bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
                 botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0]).shift_origin(bd.Axis.Z)
                 topplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]).shift_origin(bd.Axis.Z)
@@ -605,6 +605,10 @@ for name, val in models.items():
             zfloor = -nomsit+posz
             tform = bd.Pos(0, 0, zfloor)
             children.append(tform * model)
+            pcbol = bd.ExportDXF()
+            pcbol.add_layer("outline")
+            pcbol.add_shape(model.faces().sort_by(sort_by=bd.Axis.Z)[-1], layer="outline")
+            pcbol.write( Path(__file__).parent / "vacpcb_outline.dxf")
         if name == "vacpush":
             model.color = "black"
             zfloor = -nomsit+posz+pin_pcb_z
