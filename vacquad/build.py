@@ -3,14 +3,17 @@
 # %% imports
 import math
 import build123d as bd
-from bd_warehouse.fastener import CounterSunkScrew, ClearanceHole
+from bd_warehouse.fastener import CounterSunkScrew, ClearanceHole, HexNut
 from pathlib import Path
 from ocp_vscode import show_object, set_port
+print(f"using build123d v{bd.__version__}")
 
 # %% load models
 print("loading models...")
 tplate = {"active": False, "path": Path(), "label": "", "project": "", "model": None}
 models = {}
+models["vacbase"] = tplate.copy() | {"label": "vacbase", "project": "pinbed"}
+models["heaters"] = tplate.copy() | {"label": "heaters", "project": "pinbed"}
 models["topvac"] = tplate.copy() | {"label": "topvac", "project": "pinbed"}
 models["vacpos"] = tplate.copy() | {"label": "vacpos", "project": "pinbed"}
 models["vacpcb"] = tplate.copy() | {"label": "vacpcb", "project": "pinbed"}
@@ -29,6 +32,8 @@ models["fitting"] = tplate.copy() | {"label": "fitting", "project": "pinbed", "p
 projects_dir = Path(__file__).parent.parent
 
 # pick what to activate/load from file
+models["vacbase"].update(active=False)  # don't load from step
+models["heaters"].update(active=False)  # don't load from step
 models["topvac"].update(active=False)  # don't load from step
 models["vacpos"].update(active=False)  # don't load from step
 models["vacpcb"].update(active=False)  # don't load from step
@@ -40,7 +45,7 @@ models["lightmask1cm"].update(active=False)  # don't load from step
 models["inchlocatormask"].update(active=False)  # don't load from step
 models["inchmetalevapmask"].update(active=False)  # don't load from step
 models["substrate"].update(active=False)  # don't load from step
-models["fitting"].update(active=True)  # don't load from step
+models["fitting"].update(active=True)  # load from step
 
 # load the active models
 for name, val in models.items():
@@ -68,15 +73,19 @@ max_subs = (max(bigsubsxy[0], smallsubsxy[0]), max(bigsubsxy[1], smallsubsxy[1])
 bigsubs_spacing = (10, 10)
 subsperiodxy = (bigsubsxy[0] + bigsubs_spacing[0], bigsubsxy[1] + bigsubs_spacing[1])
 vacxy = ((max_subs[0]+bigsubs_spacing[0])*2, (max_subs[1]+bigsubs_spacing[1])*2)
-topvacz = 10
-outerScrew = CounterSunkScrew(size="M4-0.7", length=16, simple=False)
-innerScrew = CounterSunkScrew(size="M6-1", length=16, simple=False)
+vacxypull = 0.2  # bring the outer walls in by this much so we can easily pack properly
+vacxyp = (vacxy[0] - vacxypull, vacxy[1] - vacxypull)  # size after pulling in
+topvacz = 5
+outerScrew = CounterSunkScrew(size="M4-0.7", length=16, simple=True)  # square nut is rs 837-284, a 7mm square
+innerScrew = CounterSunkScrew(size="M6-1", length=16, simple=True)  # coupler is rs 837-284, a 7mm square
 vacholed = 1
 dhcenter_from_edge = 1 + dowel_pressholed/2
 dowel_places = []
 dowel_places.append((-vacxy[0]/2 + dhcenter_from_edge, -vacxy[1]/2 + dhcenter_from_edge))
 dowel_places.append((+vacxy[0]/2 - dhcenter_from_edge, +vacxy[1]/2 - dhcenter_from_edge))
 maxmilld = 2
+
+crad = math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2)
 
 # vac pos
 # pins are P70-6000045R
@@ -136,6 +145,31 @@ else:  # for big (normal) substrates
 
 pdy_offset = ((pin_spacing[1]+pin_spacing[0])/2 - (thissubsxy[0] + thissubs_fudge)/2)/2
 
+# heater part number: CSH-101100/120V. 100W max
+heaterz = 25
+heaterd = 6.35  # tolerance for bore is -0/+0.025mm
+
+# base
+heater_depth = 3
+basez = heaterd+2*heater_depth
+coupler = HexNut(size="M6-1", fastener_type= "iso4032", simple=True)  # coupler is rs 837-284, a 7mm square
+cplr_pocket_fudge = 0.3  # add fudge to pocket to allow for easy fit
+cplrf2f = coupler.nut_data["s"]
+cplrd = coupler.nut_diameter
+cplrz = 20  # 20mm z is wurth part 970200611
+fitting_wallz = 1
+
+# rtd is RS part 262-3180 or TE part NB-PTCO-035. fix in place with MG 9460TC-3ML
+rtdpocket = (2.5, 15, 0.4)
+epoxy_pocket = (4, 15, 1)
+
+nfit = HexNut(size="M5-0.8", fastener_type= "iso4032", simple=True)  # fitting nut
+fitting_holemov = 3
+
+nut_depth = 5
+nut_pocket_width = 8
+nut_pocket_z = 5
+
 print("done defining constants")
 
 
@@ -146,63 +180,148 @@ for name, val in models.items():
         print(f"skipping {name} model build because it's already loaded")
     else:
         print(f"doing {name} model build because it's not loaded")
-        if name == "topvac":
-            boxsize = vacxy + (topvacz,)
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                tb = bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+        if name == "vacbase":
+            boxsize = vacxyp + (basez,)
+            with bd.BuildPart() as bp:
+                bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+                botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0])
+                topplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1])
 
-                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
-                sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
+                # outer corner fillets
+                bd.fillet(bp.edges().filter_by(bd.Axis.Z), radius=dhcenter_from_edge)
+
+                # # square nut pockets
+                # with bd.BuildSketch(
+                #     bp.faces().sort_by(sort_by=bd.Axis.X)[-1],
+                #     bp.faces().sort_by(sort_by=bd.Axis.X)[0],
+                #     bp.faces().sort_by(sort_by=bd.Axis.Y)[-1],
+                #     bp.faces().sort_by(sort_by=bd.Axis.Y)[0],
+                #     ):
+                #     with bd.Locations((basez/2 - nut_pocket_z/2 - nut_depth, 0)):
+                #         with bd.GridLocations(0, nut_pocket_width, 1, 2):
+                #             sc = bd.Circle(nut_pocket_z/2)
+                #         bd.make_hull(sc.edges())
+                # bd.extrude(amount=-nut_pocket_width, mode=bd.Mode.SUBTRACT)
+
+                
+
+                # connecting screw holes
+                with bd.Locations(topplane):
+                    with bd.PolarLocations(radius=min(vacxy)/2*0.9, count=4):
+                        ClearanceHole(outerScrew, depth=basez, counter_sunk=False)
+
+                # coupler/retainer nut pocket
+                with bd.BuildSketch(topplane) as top:
+                    bd.RectangleRounded(coupler.nut_data["s"]+cplr_pocket_fudge, coupler.nut_diameter+cplr_pocket_fudge, radius=coupler.nut_diameter/4)
+                bd.extrude(amount=-coupler.nut_thickness, mode=bd.Mode.SUBTRACT)
+
+                # fitting nut pocket
+                with bd.BuildSketch(topplane):
+                    with bd.Locations((crad-fitting_holemov, 0)):
+                        bd.RectangleRounded(nfit.nut_data["s"]+cplr_pocket_fudge, nfit.nut_diameter+cplr_pocket_fudge, radius=nfit.nut_diameter/4)
+                bd.extrude(amount=-basez+fitting_wallz, mode=bd.Mode.SUBTRACT)
+
+                # fitting nut hole
+                with bd.BuildSketch(topplane):
+                    with bd.Locations((crad-fitting_holemov, 0)):
+                        bd.Circle(nfit.clearance_hole_diameters["Close"]/2)
+                bd.extrude(amount=-basez, mode=bd.Mode.SUBTRACT)
+
+                # heater bores
+                with bd.Locations(topplane.offset(-heater_depth-heaterd/2)):
+                    with bd.PolarLocations(radius=crad, start_angle=45, count=4, rotate=True):
+                        with bd.Locations(bd.Rotation(0, 0, 45) * bd.Rotation(0, 90, 0) * bd.Location((0, 0, -heaterz/2))):  # unrotate, lay down, shift to end of bore
+                            bd.Cylinder(heaterd/2, (vacxy[0] - subsperiodxy[0])/2 + heaterz/2, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN), mode=bd.Mode.SUBTRACT)
+                            # wire places
+                            with bd.Locations((0, 0, (vacxy[0] - subsperiodxy[0])/2 + heaterz/2 - 2)):
+                                bd.Box(basez-heater_depth-heaterd/2, epoxy_pocket[0], heaterd, align=(bd.Align.MIN, bd.Align.CENTER, bd.Align.MIN), mode=bd.Mode.SUBTRACT)
+
+                # rtd pocket
+                rtdpocket = (2.5, 15, 0.4)
+                epoxy_pocket = (4, 15, 1)
+                with bd.BuildSketch(botplane):
+                    with bd.Locations((-vacxy[0]/2, -subsperiodxy[1]/2)):
+                        bd.Circle(epoxy_pocket[0]/2)
+                        with bd.Locations((epoxy_pocket[1]-epoxy_pocket[0]/2, 0)):
+                            bd.Circle(epoxy_pocket[0]/2)
+                    bd.make_hull()
+                bd.extrude(amount=-epoxy_pocket[2], mode=bd.Mode.SUBTRACT)
+                with bd.BuildSketch(botplane):
+                    with bd.Locations((-vacxy[0]/2, -subsperiodxy[1]/2)):
+                        bd.Circle(rtdpocket[0]/2)
+                        with bd.Locations((rtdpocket[1]-rtdpocket[0]/2, 0)):
+                            bd.Circle(rtdpocket[0]/2)
+                    bd.make_hull()
+                bd.extrude(amount=-epoxy_pocket[2] - rtdpocket[2], mode=bd.Mode.SUBTRACT)
+
+                # bottomup centerscrew
+                with bd.Locations(botplane):
+                    ClearanceHole(innerScrew, depth=basez, counter_sunk=True)
+
+        elif name == "heaters":
+            with bd.BuildPart() as bp:
+                with bd.PolarLocations(radius=crad, start_angle=45, count=4, rotate=True):
+                    with bd.Locations([bd.Location((0, 0), angle = 45)]):  # unrotate
+                        bd.Cylinder(heaterd/2, heaterz, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.CENTER), rotation=bd.Rotation(0, 90, 0))
+
+        elif name == "topvac":
+            boxsize = vacxyp + (topvacz,)
+            with bd.BuildPart() as bp:
+                bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+                botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0])
+                topplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1])
+
+                #face = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
+                #sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
 
                 # vac holes
-                with bd.BuildSketch(sketchplane) as top:
-                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                with bd.BuildSketch(topplane) as top:
+                    with bd.PolarLocations(radius=crad, start_angle=45, count=4, rotate=True):
                         with bd.Locations([bd.Location((0, 0), angle = 45)]):  # unrotate
                             vc0 = bd.Circle(vacholed/2)
                             with bd.GridLocations(pxperiod[0], pxperiod[1], 3, 2):
                                 vc1 = bd.Circle(vacholed/2)
                 bd.extrude(amount=-topvacz, mode=bd.Mode.SUBTRACT)
-                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
-                bd.chamfer(face.edges().filter_by(bd.GeomType.CIRCLE), length=0.3)
+
+                # chamfer the vac holes
+                bd.chamfer(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1].edges().filter_by(bd.GeomType.CIRCLE), length=0.3)
 
                 # outer corner fillets
                 bd.fillet(bp.edges().filter_by(bd.Axis.Z), radius=dhcenter_from_edge)
 
                 # pressfit dowel holes
-                with bd.BuildSketch(sketchplane) as top:
+                with bd.BuildSketch(topplane) as top:
                     with bd.Locations(dowel_places):
                         bd.Circle(dowel_pressholed/2)
                 bd.extrude(amount=-topvacz, mode=bd.Mode.SUBTRACT)
 
                 # csk screws
-                with bd.Locations(face):
+                with bd.Locations(topplane):
                     ClearanceHole(innerScrew, depth=topvacz, counter_sunk=False)
                     with bd.PolarLocations(radius=min(vacxy)/2*0.9, count=4):
                         ClearanceHole(outerScrew, depth=topvacz)
 
                 # vac pocket
-                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[0]
-                sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
-                with bd.BuildSketch(sketchplane) as bot:
-                    bd.Circle(math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2)+maxmilld/2)
-                    bd.Circle(math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2)-maxmilld/2, mode=bd.Mode.SUBTRACT)
-                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                with bd.BuildSketch(botplane) as bot:
+                    bd.Circle(crad+maxmilld/2)
+                    bd.Circle(crad-maxmilld/2, mode=bd.Mode.SUBTRACT)
+                    with bd.PolarLocations(radius=crad, start_angle=45, count=4, rotate=True):
                         with bd.Locations([bd.Location((0, 0), angle = -45)]):  # unrotate
                             vr = bd.Rectangle(pxperiod[0]*2+maxmilld, pxperiod[1]+maxmilld)
                             bd.fillet(vr.vertices(), radius=maxmilld/2)
                 bd.extrude(amount=-1, mode=bd.Mode.SUBTRACT)
 
         elif name == "vacpos":
-            boxsize = vacxy + (posz,)
+            boxsize = vacxyp + (posz,)
             with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
                 bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+                botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0])
+                topplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1])
 
                 # outer corner fillets
                 bd.fillet(bp.edges().filter_by(bd.Axis.Z), radius=dhcenter_from_edge)
 
-                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
-                sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
-                with bd.BuildSketch(sketchplane) as top:
+                with bd.BuildSketch(topplane) as top:
                     # round dowel clearance hole
                     with bd.Locations(dowel_places[0]):
                         bd.Circle((dowel_clearholed)/2)
@@ -212,7 +331,7 @@ for name, val in models.items():
                     bd.make_hull(fh.edges())
 
                     # substrate pockets
-                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                    with bd.PolarLocations(radius=crad, start_angle=45, count=4, rotate=True):
                         with bd.Locations([bd.Location((0, 0), angle = 45)]):  # unrotate
                             bd.Rectangle(thissubsxy[0] + thissubs_fudge, thissubsxy[1] + thissubs_fudge, rotation=0)
 
@@ -229,20 +348,25 @@ for name, val in models.items():
                                 with bd.GridLocations(thissubsxy[0] + thissubs_fudge, thissubsxy[1] + thissubs_fudge - milerd, 2, 2):
                                     bd.Circle(milerd/2)
 
+                            # device #1 indicator
+                            with bd.Locations((3*pin_spacing[0], thissubsxy[1]/2 + thissubs_fudge)):
+                                bd.Circle(mask_pin_holed/2)
+
                 # center screw hole
-                with bd.Locations(face):
+                with bd.Locations(topplane):
                     ClearanceHole(innerScrew, depth=topvacz, counter_sunk=False)
 
                 bd.extrude(amount=-posz, mode=bd.Mode.SUBTRACT)
 
         elif name == "vacpcb":
-            boxsize = vacxy + (pin_pcb_z,)
+            boxsize = (vacxyp[0]+4*2.54, vacxyp[1], pin_pcb_z)
             with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+                with bd.Locations((-(4*2.54)/2,0,0)):
+                    bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+                botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0]).shift_origin(bd.Axis.Z)
+                topplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]).shift_origin(bd.Axis.Z)
 
-                face = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
-                sketchplane = bd.Plane(origin=face.center(bd.CenterOf.BOUNDING_BOX), x_dir=face.center_location.x_axis.direction, z_dir=face.center_location.z_axis.direction)
-                with bd.BuildSketch(sketchplane) as top:
+                with bd.BuildSketch(topplane) as top:
                     # round dowel clearance hole
                     with bd.Locations(dowel_places[0]):
                         bd.Circle((dowel_clearholed)/2)
@@ -255,7 +379,7 @@ for name, val in models.items():
                     with bd.Locations([(subsperiodxy[0]/2, pdy_offset)]):
                         bd.Circle(pdd/2)
 
-                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                    with bd.PolarLocations(radius=crad, start_angle=45, count=4, rotate=True):
                         with bd.Locations([bd.Location((0, 0), angle = 45)]):  # unrotate
                             # lightholes
                             ff = bd.Rectangle(thissubsxy[0] + thissubs_fudge, pin_spacing[1]-pin_spacing[0], rotation=0)
@@ -268,28 +392,27 @@ for name, val in models.items():
                 bd.extrude(amount=-posz, mode=bd.Mode.SUBTRACT)
 
                 # center screw hole
-                with bd.Locations(face):
+                with bd.Locations(topplane):
                     ClearanceHole(innerScrew, depth=topvacz, counter_sunk=False)
 
                 # connector extension
-                aface = bp.faces().sort_by(sort_by=bd.Axis.X)[0]
-                bd.extrude(aface, amount=4*2.54)
+                #aface = bp.faces().sort_by(sort_by=bd.Axis.X)[0]
+                #bd.extrude(aface, amount=4*2.54)
 
                 # outer corner fillets
                 bd.fillet(bp.edges().filter_by(bd.Axis.Z), radius=dhcenter_from_edge)
 
         elif name == "vacpush":
-            boxsize = vacxy + (pusherz,)
+            boxsize = vacxyp + (pusherz,)
             with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
                 bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-
-                topface = bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]
+                botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0]).shift_origin(bd.Axis.Z)
+                topplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]).shift_origin(bd.Axis.Z)
 
                 # edge fillets
-                bd.fillet(bp.edges().filter_by(bd.Axis.Z) + topface.edges(), radius=dhcenter_from_edge)
+                bd.fillet(bp.edges().filter_by(bd.Axis.Z) + bp.faces().sort_by(sort_by=bd.Axis.Z)[-1].edges(), radius=dhcenter_from_edge)
 
-                sketchplane = bd.Plane(origin=topface.center(bd.CenterOf.BOUNDING_BOX), x_dir=topface.center_location.x_axis.direction, z_dir=topface.center_location.z_axis.direction)
-                with bd.BuildSketch(sketchplane) as top:
+                with bd.BuildSketch(topplane) as top:
                     # round dowel clearance hole
                     with bd.Locations(dowel_places[0]):
                         bd.Circle((dowel_clearholed)/2)
@@ -303,10 +426,8 @@ for name, val in models.items():
                 bd.extrude(amount=-pusherz, mode=bd.Mode.SUBTRACT)
 
                 # lightholes
-                botface = bp.faces().sort_by(sort_by=bd.Axis.Z)[0]
-                sketchplane = bd.Plane(origin=botface.center(bd.CenterOf.BOUNDING_BOX), x_dir=botface.center_location.x_axis.direction, z_dir=botface.center_location.z_axis.direction)
-                with bd.BuildSketch(sketchplane) as bot:
-                    with bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+                with bd.BuildSketch(botplane) as bot:
+                    with bd.PolarLocations(radius=crad, start_angle=45, count=4, rotate=True):
                         with bd.Locations([bd.Location((0, 0), angle = -45)]):  # unrotate
                             # lightholes
                             ff = bd.Rectangle(thissubsxy[0] + thissubs_fudge, pin_spacing[1]+pin_spacing[0], rotation=0)
@@ -314,8 +435,8 @@ for name, val in models.items():
                 bd.extrude(amount=-pusherz, taper=-lightholeangle, mode=bd.Mode.SUBTRACT)
 
                 # center screw hole
-                with bd.Locations(topface):
-                    ClearanceHole(innerScrew, depth=topvacz, counter_sunk=True)
+                with bd.Locations(topplane):
+                    ClearanceHole(innerScrew, depth=topvacz, counter_sunk=False)
 
 
         elif name == "substrate":
@@ -449,6 +570,15 @@ for name, val in models.items():
     if models[name]["active"]:
         model = models[name]["model"]
         model.label = models[name]["label"]
+        if name == "vacbase":
+            zfloor = -topvacz-nomsit-basez
+            tform = bd.Pos(0, 0, zfloor)
+            children.append(tform * model)
+        if name == "heaters":
+            model.color = "red"
+            zfloor = -topvacz-nomsit-heaterd/2-heater_depth
+            tform = bd.Pos(0, 0, zfloor)
+            children.append(tform * model)
         if name == "topvac":
             zfloor = -topvacz-nomsit
             tform = bd.Pos(0, 0, zfloor)
@@ -456,7 +586,7 @@ for name, val in models.items():
         if name == "substrate":
             model.color = "blue"
             zfloor = -nomsit
-            for subsloc in bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+            for subsloc in bd.PolarLocations(radius=crad, start_angle=45, count=4, rotate=True):
                 tform = subsloc * bd.Location((0, 0, zfloor)) * bd.Rotation(0, 0, 45)
                 children.append(tform * model)
         if name == "vacpos":
@@ -467,7 +597,7 @@ for name, val in models.items():
         if name in ("lightmask6", "lightmask4", "lightmask2", "lightmask1cm", "inchlocatormask", "inchmetalevapmask"):
             model.color = "black"
             zfloor = 0
-            for maskloc in bd.PolarLocations(radius=math.sqrt((subsperiodxy[0]/2)**2 + (subsperiodxy[1]/2)**2), start_angle=45, count=4, rotate=True):
+            for maskloc in bd.PolarLocations(radius=crad, start_angle=45, count=4, rotate=True):
                 tform = maskloc * bd.Location((0, 0, zfloor)) * bd.Rotation(0, 0, 45)
                 children.append(tform * model)
         if name == "vacpcb":
@@ -481,7 +611,11 @@ for name, val in models.items():
             tform = bd.Pos(0, 0, zfloor)
             children.append(tform * model)
         if name == "fitting":
-            tform = bd.Pos(-subsperiodxy[0]/2, -subsperiodxy[1]/2, -20) * bd.Rotation(0, 0, 90)
+            zfloor = -topvacz-nomsit-basez+5.9
+            tform = bd.Pos(crad-fitting_holemov, 0, zfloor) * bd.Rotation(-90, 0, 0) * bd.Rotation(0, 180, 0)
+
+            #zfloor = -topvacz-nomsit-basez/2
+            #tform = bd.Pos(0, 0, zfloor)
             children.append(tform * model)
 
 
