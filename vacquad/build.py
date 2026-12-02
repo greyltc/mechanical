@@ -17,6 +17,7 @@ models["heaters"] = tplate.copy() | {"label": "heaters", "project": "pinbed"}
 models["topvac"] = tplate.copy() | {"label": "topvac", "project": "pinbed"}
 models["vacpos"] = tplate.copy() | {"label": "vacpos", "project": "pinbed"}
 models["vacpcb"] = tplate.copy() | {"label": "vacpcb", "project": "pinbed"}
+models["botpcb"] = tplate.copy() | {"label": "botpcb", "project": "pinbed"}
 models["vacpush"] = tplate.copy() | {"label": "vacpush", "project": "pinbed"}
 models["lightmask6"] = tplate.copy() | {"label": "lightmask6", "project": "pinbed"}
 models["lightmask4"] = tplate.copy() | {"label": "lightmask4", "project": "pinbed"}
@@ -37,6 +38,7 @@ models["heaters"].update(active=False)  # don't load from step
 models["topvac"].update(active=False)  # don't load from step
 models["vacpos"].update(active=False)  # don't load from step
 models["vacpcb"].update(active=False)  # don't load from step
+models["botpcb"].update(active=False)  # don't load from step
 models["vacpush"].update(active=False)  # don't load from step
 models["lightmask6"].update(active=False)  # don't load from step
 models["lightmask4"].update(active=False)  # don't load from step
@@ -169,6 +171,9 @@ fitting_holemov = 3
 nut_depth = 5
 nut_pocket_width = 8
 nut_pocket_z = 5
+
+# bot pcb stanoffs are wurth part 971050151
+# big idc cable is multicomp pro part MP012851
 
 print("done defining constants")
 
@@ -313,7 +318,7 @@ for name, val in models.items():
 
         elif name == "vacpos":
             boxsize = vacxyp + (posz,)
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+            with bd.BuildPart() as bp:
                 bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
                 botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0])
                 topplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1])
@@ -360,7 +365,7 @@ for name, val in models.items():
 
         elif name == "vacpcb":
             boxsize = (vacxyp[0]+4*2.54 + vacxypull/2, vacxyp[1], pin_pcb_z)
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+            with bd.BuildPart() as bp:
                 with bd.Locations((-(4*2.54 + vacxypull/2)/2,0,0)):
                     bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
                 botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0]).shift_origin(bd.Axis.Z)
@@ -395,16 +400,12 @@ for name, val in models.items():
                 with bd.Locations(topplane):
                     ClearanceHole(innerScrew, depth=topvacz, counter_sunk=False)
 
-                # connector extension
-                #aface = bp.faces().sort_by(sort_by=bd.Axis.X)[0]
-                #bd.extrude(aface, amount=4*2.54)
-
                 # outer corner fillets
                 bd.fillet(bp.edges().filter_by(bd.Axis.Z), radius=dhcenter_from_edge)
 
         elif name == "vacpush":
             boxsize = vacxyp + (pusherz,)
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
+            with bd.BuildPart() as bp:
                 bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
                 botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0]).shift_origin(bd.Axis.Z)
                 topplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]).shift_origin(bd.Axis.Z)
@@ -438,16 +439,31 @@ for name, val in models.items():
                 with bd.Locations(topplane):
                     ClearanceHole(innerScrew, depth=topvacz, counter_sunk=False)
 
+        elif name == "botpcb":
+            boxsize = (vacxyp[0]+4*2.54 + vacxypull/2, vacxyp[1], pin_pcb_z)
+            with bd.BuildPart() as bp:
+                with bd.Locations((-(4*2.54 + vacxypull/2)/2,0,0)):
+                    bd.Box(*boxsize, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+                botplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[0]).shift_origin(bd.Axis.Z)
+                topplane = bd.Plane(bp.faces().sort_by(sort_by=bd.Axis.Z)[-1]).shift_origin(bd.Axis.Z)
+
+                # outer corner fillets
+                bd.fillet(bp.edges().filter_by(bd.Axis.Z), radius=dhcenter_from_edge)
+
+                with bd.Locations(topplane):
+                    # standoff screw holes
+                    with bd.PolarLocations(radius=min(vacxy)/2*0.9, count=4):
+                        ClearanceHole(outerScrew, depth=basez, counter_sunk=False)
 
         elif name == "substrate":
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+            with bd.BuildPart() as bp:
+                with bd.BuildSketch() as bs:
                     bd.Rectangle(*thissubsxy)
                 bd.extrude(amount=nomsit)
 
         elif name == "lightmask6":
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+            with bd.BuildPart() as bp:
+                with bd.BuildSketch() as bs:
                     tr = bd.Rectangle(*thissubsxy)
 
                     # pixels
@@ -461,8 +477,8 @@ for name, val in models.items():
                 bd.extrude(amount=maskt)
 
         elif name == "lightmask4":
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+            with bd.BuildPart() as bp:
+                with bd.BuildSketch() as bs:
                     tr = bd.Rectangle(*thissubsxy)
 
                     # smallpixels
@@ -488,8 +504,8 @@ for name, val in models.items():
                 bd.extrude(amount=maskt)
 
         elif name == "lightmask2":
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+            with bd.BuildPart() as bp:
+                with bd.BuildSketch() as bs:
                     tr = bd.Rectangle(*thissubsxy)
 
                     # pixels
@@ -503,8 +519,8 @@ for name, val in models.items():
                 bd.extrude(amount=maskt)
 
         elif name == "lightmask1cm":
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+            with bd.BuildPart() as bp:
+                with bd.BuildSketch() as bs:
                     bd.Rectangle(*thissubsxy)
 
                     # pixel
@@ -517,8 +533,8 @@ for name, val in models.items():
                 bd.extrude(amount=maskt)
 
         elif name == "inchlocatormask":
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+            with bd.BuildPart() as bp:
+                with bd.BuildSketch() as bs:
                     bd.Rectangle(*bigsubsxy)
 
                     # small substrate placement
@@ -526,8 +542,8 @@ for name, val in models.items():
                 bd.extrude(amount=locatorz)
 
         elif name == "inchmetalevapmask":
-            with bd.BuildPart(bd.Pos(0, 0, 0)) as bp:
-                with bd.BuildSketch(bd.Pos(0, 0, 0)) as bs:
+            with bd.BuildPart() as bp:
+                with bd.BuildSketch() as bs:
                     bd.Rectangle(*bigsubsxy)
                     bd.Rectangle(*outer_bit, mode=bd.Mode.SUBTRACT)
                     bd.Rectangle(*inner_bit)
@@ -545,9 +561,7 @@ for name, val in models.items():
                         with bd.GridLocations(pin_spacing[0], pin_spacing[1], 2, 1):
                             pb = bd.Circle(mask_pin_holed/2)
                         bd.make_hull(pb.edges(), mode=bd.Mode.SUBTRACT)
-
                 bd.extrude(amount=maskt)
-
 
         models[name].update(model=bp.part)
         models[name].update(active=True)
@@ -570,6 +584,15 @@ for name, val in models.items():
     if models[name]["active"]:
         model = models[name]["model"]
         model.label = models[name]["label"]
+        if name == "botpcb":
+            model.color = "green"
+            zfloor = -topvacz-nomsit-basez-pin_pcb_z-20
+            tform = bd.Pos(0, 0, zfloor)
+            children.append(tform * model)
+            bpcbol = bd.ExportDXF()
+            bpcbol.add_layer("outline")
+            bpcbol.add_shape(model.faces().sort_by(sort_by=bd.Axis.Z)[-1], layer="outline")
+            bpcbol.write( Path(__file__).parent / "botpcb_outline.dxf")
         if name == "vacbase":
             zfloor = -topvacz-nomsit-basez
             tform = bd.Pos(0, 0, zfloor)
